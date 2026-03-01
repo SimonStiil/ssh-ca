@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ssh-ca
+  labels:
+    app: ssh-ca
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: ssh-ca
+  template:
+    metadata:
+      labels:
+        app: ssh-ca
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ssh-ca
+          image: simonstiil/ssh-ca:0.0.2
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ssh-ca-config
+            - secretRef:
+                name: ssh-ca-oidc
+            - secretRef:
+                name: ssh-ca-session
+          volumeMounts:
+            - name: ca-key
+              mountPath: /secrets/ca
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 5
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8080
+            initialDelaySeconds: 3
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+      volumes:
+        - name: ca-key
+          secret:
+            secretName: ssh-ca-key

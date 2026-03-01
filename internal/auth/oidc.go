@@ -11,9 +11,9 @@ import (
 )
 
 type Provider struct {
-	provider     *oidc.Provider
-	oauth2Config oauth2.Config
-	verifier     *oidc.IDTokenVerifier
+	provider      *oidc.Provider
+	oauth2Config  oauth2.Config
+	verifier      *oidc.IDTokenVerifier
 	requiredGroup string
 }
 
@@ -53,24 +53,29 @@ func (p *Provider) Exchange(ctx context.Context, code string) (*UserInfo, error)
 		return nil, fmt.Errorf("token exchange: %w", err)
 	}
 
+	// Verify the ID token is present and valid, but don't rely on it for claims.
+	// Authelia puts user info (groups, username) in the UserInfo endpoint, not the ID token.
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok {
 		return nil, fmt.Errorf("no id_token in response")
 	}
-
-	idToken, err := p.verifier.Verify(ctx, rawIDToken)
-	if err != nil {
+	if _, err := p.verifier.Verify(ctx, rawIDToken); err != nil {
 		return nil, fmt.Errorf("id_token verification: %w", err)
 	}
 
+	// Fetch full claims from the UserInfo endpoint
+	userInfoResp, err := p.provider.UserInfo(ctx, oauth2.StaticTokenSource(token))
+	if err != nil {
+		return nil, fmt.Errorf("userinfo fetch: %w", err)
+	}
+
 	var claims struct {
-		Name              string   `json:"name"`
 		PreferredUsername string   `json:"preferred_username"`
 		Email             string   `json:"email"`
 		Groups            []string `json:"groups"`
 	}
-	if err := idToken.Claims(&claims); err != nil {
-		return nil, fmt.Errorf("claims parse: %w", err)
+	if err := userInfoResp.Claims(&claims); err != nil {
+		return nil, fmt.Errorf("userinfo claims parse: %w", err)
 	}
 
 	username := claims.PreferredUsername
